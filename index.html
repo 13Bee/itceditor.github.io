@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>ITC Save Editor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--card:#f4f4f6;--bd:#d4d4d8;--ac:#2563eb}
+@media(prefers-color-scheme:dark){:root{--bg:#16161a;--fg:#eee;--mut:#9a9aa5;--card:#222228;--bd:#3a3a44;--ac:#6ea0ff}}
+body{background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif;max-width:640px;margin:2rem auto;padding:0 1rem}
+h1{font-size:1.3rem}p.n{color:var(--mut);font-size:.85rem}
+.row{display:flex;align-items:center;gap:.6rem;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:.5rem .8rem;margin:.4rem 0}
+.row label{flex:1}.row small{display:block;color:var(--mut);font-size:.75rem}
+input[type=number]{width:9.5rem;padding:.35rem;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:6px}
+button{background:var(--ac);color:#fff;border:0;border-radius:6px;padding:.55rem 1rem;font-size:.95rem;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}#msg{margin:.6rem 0;color:var(--mut)}
+</style></head><body>
+<h1>Import Tuner Challenge Save Editor</h1>
+<p class="n">Tested (or might only work) with <a href="https://github.com/Spooky098529/ITC-Recomp">Spooky's Recomp</a>. Open your <b>TXR_DATA_1</b> under saves folder in game directory. As always, keep a backup of the original unless you want your whole save kaboom'd.</p>
+<input type="file" id="f">
+<div id="msg"></div><div id="form"></div>
+<button id="save" disabled>Save Changes</button>
+<script>
+// Big-endian. Fields: [id, label, hint, type, offset(s), max, scale]
+const F=[
+ ["money","Money","raw value; game auto adds three zeroes on end by default (for visual), to make it look like thousands - millions of credits. Game cap = 9,999,999","u32",[6116],9999999],
+ ["prize","Total Prize","raw value x 1000 = CP shown on stats screen, visual only.","u32",[6072],4294967],
+ ["wins","Wins","","u16",[60,4984],65535],
+ ["lose","Losses","","u16",[62,4986],65535],
+ ["draw","Draws","","u16",[64,4988],65535],
+ ["combo","Win Combo (Best Win Streak Recorded)","stored at +6016","u16",[6016],65535],
+ ["hours","Play time, Hours","","u32",[6080],99999],
+ ["mins","Play time, Minutes","","u8",[6084],59],
+ ["secs","Play time, Seconds","would likely match the stats screen to within ~15s or so","u8",[6085],59],
+ ["day","Day","","u32",[6100],65535]
+];
+let buf=null,dv=null;
+const $=id=>document.getElementById(id);
+const rd=(t,o)=>t==="u8"?dv.getUint8(o):t==="u16"?dv.getUint16(o):dv.getUint32(o);
+const wr=(t,o,v)=>t==="u8"?dv.setUint8(o,v):t==="u16"?dv.setUint16(o,v):dv.setUint32(o,v);
+$("f").onchange=async e=>{
+  const b=await e.target.files[0].arrayBuffer();
+  if(b.byteLength!==129400){$("msg").textContent="Expected 129,400 bytes, got "+b.byteLength+". Not an ITC save.";return}
+  buf=b;dv=new DataView(buf);$("msg").textContent="Hello, World!";
+  $("form").innerHTML=F.map(([id,l,h,t,o])=>`<div class="row"><label for="${id}">${l}<small>${h}</small></label><input type="number" id="${id}" min="0" value="${rd(t,o[0])}"></div>`).join("");
+  $("save").disabled=false;
+};
+$("save").onclick=()=>{
+  for(const [id,l,h,t,o,max] of F){
+    const v=parseInt($(id).value,10);
+    if(!(v>=0&&v<=max)){$("msg").textContent=l+" must be 0 to "+max;return}
+    o.forEach(x=>wr(t,x,v));
+  }
+  // total races = wins + losses + draws (main counter +70, mirror +4994)
+  const r=dv.getUint16(60)+dv.getUint16(62)+dv.getUint16(64);
+  dv.setUint16(70,r&65535);dv.setUint16(4994,r&65535);
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([buf]));a.download="TXR_DATA_1";a.click();
+  $("msg").textContent="Saved. Per-mode counts and the recent-results list are not touched.";
+};
+</script></body></html>
